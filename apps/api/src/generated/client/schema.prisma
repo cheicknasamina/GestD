@@ -1,0 +1,663 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum StatutUtilisateur {
+  ACTIF
+  INACTIF
+  SUSPENDU
+}
+
+enum TypeHopital {
+  PUBLIC
+  PRIVE
+  MILITAIRE
+}
+
+enum ClassificationMedecin {
+  A
+  B
+  C
+}
+
+enum StatutVisite {
+  PLANIFIEE
+  ENREGISTREE
+  TERMINEE
+  ANNULEE
+}
+
+enum RetourProduit {
+  INTERESSE
+  NEUTRE
+  PAS_INTERESSE
+}
+
+enum StatutRendezVous {
+  EN_ATTENTE
+  CONFIRME
+  REJETE
+  ANNULE
+}
+
+enum StatutPlanning {
+  BROUILLON
+  SOUMIS
+  APPROUVE
+  REJETE
+}
+
+enum StatutAudit {
+  ASSIGNE
+  EN_COURS
+  TERMINE
+  ANNULE
+}
+
+enum TypeNotification {
+  SYSTEME
+  RAPPEL_VISITE
+  ALERTE_RENDEZ_VOUS
+  ALERTE_CONFORMITE
+}
+
+enum TypeRapport {
+  RESUME_VISITE
+  AUDIT_INVENTAIRE
+  CONFORMITE_ITINERAIRE
+}
+
+// ==========================================
+// RBAC MODELS
+// ==========================================
+
+model Utilisateur {
+  id               String            @id @default(uuid())
+  email            String            @unique
+  motDePasseHash   String            @map("mot_de_passe_hash")
+  nom              String
+  statut           StatutUtilisateur @default(ACTIF)
+  roleId           String            @map("role_id")
+  role             Role              @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  dateCreation     DateTime          @default(now()) @map("date_creation")
+  dateModification DateTime          @updatedAt @map("date_modification")
+
+  // Relations
+  stocks             Stock[]
+  visites            Visite[]                  @relation("VisitesDelegue")
+  historiquesGPS     HistoriqueGPS[]
+  journauxActivite   JournalActivite[]
+  rendezVous         RendezVous[]
+  plannings          Planning[]                @relation("PlanningsDelegue")
+  planningsApprouves Planning[]                @relation("PlanningsApprouves")
+  missionsAuditeur   MissionAudit[]            @relation("MissionsAuditeur")
+  missionsDelegue    MissionAudit[]            @relation("MissionsDelegue")
+  conversations      UtilisateurConversation[]
+  messages           Message[]
+  notifications      Notification[]
+  badges             UtilisateurBadge[]
+  rapports           Rapport[]
+  commandes          Commande[]
+
+  @@index([roleId])
+  @@map("utilisateurs")
+}
+
+model Role {
+  id               String   @id @default(uuid())
+  nom              String   @unique
+  description      String?  @db.Text
+  dateCreation     DateTime @default(now()) @map("date_creation")
+  dateModification DateTime @updatedAt @map("date_modification")
+
+  // Relations
+  utilisateurs Utilisateur[]
+  permissions  RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id               String   @id @default(uuid())
+  nom              String   @unique
+  description      String?  @db.Text
+  dateCreation     DateTime @default(now()) @map("date_creation")
+  dateModification DateTime @updatedAt @map("date_modification")
+
+  // Relations
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId        String     @map("role_id")
+  role          Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionId  String     @map("permission_id")
+  permission    Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  attribueLe    DateTime   @default(now()) @map("attribue_le")
+  attribueParId String?    @map("attribue_par_id")
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+// ==========================================
+// GEOGRAPHY MODELS
+// ==========================================
+
+model Region {
+  id               String   @id @default(uuid())
+  nom              String   @unique
+  code             String   @unique
+  estActif         Boolean  @default(true) @map("est_actif")
+  dateCreation     DateTime @default(now()) @map("date_creation")
+  dateModification DateTime @updatedAt @map("date_modification")
+
+  // Relations
+  districts District[]
+
+  @@map("regions")
+}
+
+model District {
+  id               String   @id @default(uuid())
+  nom              String
+  regionId         String   @map("region_id")
+  region           Region   @relation(fields: [regionId], references: [id], onDelete: Restrict)
+  estActif         Boolean  @default(true) @map("est_actif")
+  dateCreation     DateTime @default(now()) @map("date_creation")
+  dateModification DateTime @updatedAt @map("date_modification")
+
+  // Relations
+  zones Zone[]
+
+  @@index([regionId])
+  @@map("districts")
+}
+
+model Zone {
+  id               String   @id @default(uuid())
+  nom              String
+  districtId       String   @map("district_id")
+  district         District @relation(fields: [districtId], references: [id], onDelete: Restrict)
+  estActif         Boolean  @default(true) @map("est_actif")
+  dateCreation     DateTime @default(now()) @map("date_creation")
+  dateModification DateTime @updatedAt @map("date_modification")
+
+  // Relations
+  hopitaux   Hopital[]
+  pharmacies Pharmacie[]
+  medecins   Medecin[]
+
+  @@index([districtId])
+  @@map("zones")
+}
+
+// ==========================================
+// CLIENTS & STAKEHOLDERS
+// ==========================================
+
+model Laboratoire {
+  id               String   @id @default(uuid())
+  nom              String   @unique
+  code             String   @unique
+  infosContact     String?  @map("infos_contact") @db.Text
+  email            String?
+  telephone        String?
+  adresse          String?  @db.Text
+  dateCreation     DateTime @default(now()) @map("date_creation")
+  dateModification DateTime @updatedAt @map("date_modification")
+
+  // Relations
+  produits Produit[]
+
+  @@map("laboratoires")
+}
+
+model Hopital {
+  id               String      @id @default(uuid())
+  nom              String
+  type             TypeHopital @default(PUBLIC)
+  adresse          String      @db.Text
+  latitude         Float?
+  longitude        Float?
+  zoneId           String      @map("zone_id")
+  zone             Zone        @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  dateCreation     DateTime    @default(now()) @map("date_creation")
+  dateModification DateTime    @updatedAt @map("date_modification")
+
+  // Relations
+  medecins Medecin[]
+  visites  Visite[]
+
+  @@index([zoneId])
+  @@map("hopitaux")
+}
+
+model Pharmacie {
+  id               String   @id @default(uuid())
+  nom              String
+  personneContact  String?  @map("personne_contact")
+  telephone        String?
+  email            String?
+  adresse          String   @db.Text
+  latitude         Float?
+  longitude        Float?
+  zoneId           String   @map("zone_id")
+  zone             Zone     @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  dateCreation     DateTime @default(now()) @map("date_creation")
+  dateModification DateTime @updatedAt @map("date_modification")
+
+  // Relations
+  visites Visite[]
+
+  @@index([zoneId])
+  @@map("pharmacies")
+}
+
+model Medecin {
+  id                  String                @id @default(uuid())
+  nom                 String
+  specialite          String
+  classification      ClassificationMedecin @default(C)
+  heureVisitePreferee String?               @map("heure_visite_preferee") // Format: "HH:MM"
+  telephone           String?
+  email               String?
+  hopitalId           String?               @map("hopital_id")
+  hopital             Hopital?              @relation(fields: [hopitalId], references: [id], onDelete: SetNull)
+  zoneId              String                @map("zone_id")
+  zone                Zone                  @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  dateCreation        DateTime              @default(now()) @map("date_creation")
+  dateModification    DateTime              @updatedAt @map("date_modification")
+
+  // Relations
+  visites    Visite[]
+  rendezVous RendezVous[]
+
+  @@index([zoneId])
+  @@index([hopitalId])
+  @@map("medecins")
+}
+
+// ==========================================
+// PRODUCT CATALOG & STOCKS
+// ==========================================
+
+model CategorieProduit {
+  id               String   @id @default(uuid())
+  nom              String   @unique
+  description      String?  @db.Text
+  dateCreation     DateTime @default(now()) @map("date_creation")
+  dateModification DateTime @updatedAt @map("date_modification")
+
+  // Relations
+  produits Produit[]
+
+  @@map("categories_produit")
+}
+
+model Produit {
+  id               String           @id @default(uuid())
+  nom              String
+  description      String?          @db.Text
+  categorieId      String           @map("categorie_id")
+  categorie        CategorieProduit @relation(fields: [categorieId], references: [id], onDelete: Restrict)
+  labId            String           @map("lab_id")
+  laboratoire      Laboratoire      @relation(fields: [labId], references: [id], onDelete: Restrict)
+  prix             Decimal          @db.Decimal(10, 2)
+  surOrdonnance    Boolean          @default(false) @map("sur_ordonnance")
+  sku              String           @unique
+  dateCreation     DateTime         @default(now()) @map("date_creation")
+  dateModification DateTime         @updatedAt @map("date_modification")
+
+  // Relations
+  stocks         Stock[]
+  echantillons   Echantillon[]
+  visiteProduits VisiteProduit[]
+  commandes      Commande[]
+
+  @@index([categorieId])
+  @@index([labId])
+  @@map("produits")
+}
+
+model Stock {
+  id               String      @id @default(uuid())
+  utilisateurId    String      @map("utilisateur_id")
+  utilisateur      Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  produitId        String      @map("produit_id")
+  produit          Produit     @relation(fields: [produitId], references: [id], onDelete: Cascade)
+  quantite         Int         @default(0)
+  numeroLot        String      @map("numero_lot")
+  dateExpiration   DateTime    @map("date_expiration")
+  dateCreation     DateTime    @default(now()) @map("date_creation")
+  dateModification DateTime    @updatedAt @map("date_modification")
+
+  @@index([utilisateurId])
+  @@index([produitId])
+  @@index([utilisateurId, produitId])
+  @@map("stocks")
+}
+
+model Echantillon {
+  id                 String   @id @default(uuid())
+  nom                String
+  produitId          String   @map("produit_id")
+  produit            Produit  @relation(fields: [produitId], references: [id], onDelete: Cascade)
+  numeroLot          String   @map("numero_lot")
+  dateExpiration     DateTime @map("date_expiration")
+  quantiteInventaire Int      @default(0) @map("quantite_inventaire")
+  dateCreation       DateTime @default(now()) @map("date_creation")
+  dateModification   DateTime @updatedAt @map("date_modification")
+
+  @@index([produitId])
+  @@map("echantillons")
+}
+
+// ==========================================
+// VISITS & GPS HISTORY
+// ==========================================
+
+model Visite {
+  id               String       @id @default(uuid())
+  delegueId        String       @map("delegue_id")
+  delegue          Utilisateur  @relation("VisitesDelegue", fields: [delegueId], references: [id], onDelete: Restrict)
+  medecinId        String?      @map("medecin_id")
+  medecin          Medecin?     @relation(fields: [medecinId], references: [id], onDelete: Restrict)
+  pharmacieId      String?      @map("pharmacie_id")
+  pharmacie        Pharmacie?   @relation(fields: [pharmacieId], references: [id], onDelete: Restrict)
+  hopitalId        String?      @map("hopital_id")
+  hopital          Hopital?     @relation(fields: [hopitalId], references: [id], onDelete: Restrict)
+  datePlanifiee    DateTime     @map("date_planifiee")
+  statut           StatutVisite @default(PLANIFIEE)
+  heureArrivee     DateTime?    @map("heure_arrivee")
+  heureDepart      DateTime?    @map("heure_depart")
+  latitudeArrivee  Float?       @map("latitude_arrivee")
+  longitudeArrivee Float?       @map("longitude_arrivee")
+  latitudeDepart   Float?       @map("latitude_depart")
+  longitudeDepart  Float?       @map("longitude_depart")
+  imageSignature   String?      @map("image_signature") @db.LongText
+  notes            String?      @db.Text
+  commentaires     String?      @db.Text
+  dateCreation     DateTime     @default(now()) @map("date_creation")
+  dateModification DateTime     @updatedAt @map("date_modification")
+
+  // Relations
+  produits      VisiteProduit[]
+  missionsAudit MissionAudit[]
+
+  @@index([delegueId])
+  @@index([medecinId])
+  @@index([pharmacieId])
+  @@index([hopitalId])
+  @@index([datePlanifiee])
+  @@map("visites")
+}
+
+model VisiteProduit {
+  id                  String        @id @default(uuid())
+  visiteId            String        @map("visite_id")
+  visite              Visite        @relation(fields: [visiteId], references: [id], onDelete: Cascade)
+  produitId           String        @map("produit_id")
+  produit             Produit       @relation(fields: [produitId], references: [id], onDelete: Restrict)
+  retour              RetourProduit @default(NEUTRE)
+  quantiteEchantillon Int           @default(0) @map("quantite_echantillon")
+  quantiteBrochure    Int           @default(0) @map("quantite_brochure")
+  dateCreation        DateTime      @default(now()) @map("date_creation")
+  dateModification    DateTime      @updatedAt @map("date_modification")
+
+  @@index([visiteId])
+  @@index([produitId])
+  @@map("visite_produits")
+}
+
+model HistoriqueGPS {
+  id            String      @id @default(uuid())
+  utilisateurId String      @map("utilisateur_id")
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  latitude      Float
+  longitude     Float
+  vitesse       Float?
+  direction     Float?
+  horodatage    DateTime
+  dateCreation  DateTime    @default(now()) @map("date_creation")
+
+  @@index([utilisateurId])
+  @@index([horodatage])
+  @@map("historiques_gps")
+}
+
+model JournalActivite {
+  id            String      @id @default(uuid())
+  utilisateurId String      @map("utilisateur_id")
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  action        String
+  details       String?     @db.Text
+  horodatage    DateTime    @default(now())
+  dateCreation  DateTime    @default(now()) @map("date_creation")
+
+  @@index([utilisateurId])
+  @@index([horodatage])
+  @@map("journaux_activite")
+}
+
+// ==========================================
+// APPOINTMENTS & SCHEDULES
+// ==========================================
+
+model RendezVous {
+  id               String           @id @default(uuid())
+  delegueId        String           @map("delegue_id")
+  delegue          Utilisateur      @relation(fields: [delegueId], references: [id], onDelete: Restrict)
+  medecinId        String           @map("medecin_id")
+  medecin          Medecin          @relation(fields: [medecinId], references: [id], onDelete: Cascade)
+  dateHeure        DateTime         @map("date_heure")
+  statut           StatutRendezVous @default(EN_ATTENTE)
+  notes            String?          @db.Text
+  dateCreation     DateTime         @default(now()) @map("date_creation")
+  dateModification DateTime         @updatedAt @map("date_modification")
+
+  @@index([delegueId])
+  @@index([medecinId])
+  @@index([dateHeure])
+  @@map("rendez_vous")
+}
+
+model Planning {
+  id               String         @id @default(uuid())
+  delegueId        String         @map("delegue_id")
+  delegue          Utilisateur    @relation("PlanningsDelegue", fields: [delegueId], references: [id], onDelete: Restrict)
+  dateDebut        DateTime       @map("date_debut")
+  dateFin          DateTime       @map("date_fin")
+  statut           StatutPlanning @default(BROUILLON)
+  approuveParId    String?        @map("approuve_par_id")
+  approuvePar      Utilisateur?   @relation("PlanningsApprouves", fields: [approuveParId], references: [id], onDelete: SetNull)
+  notes            String?        @db.Text
+  dateCreation     DateTime       @default(now()) @map("date_creation")
+  dateModification DateTime       @updatedAt @map("date_modification")
+
+  @@index([delegueId])
+  @@index([approuveParId])
+  @@map("plannings")
+}
+
+// ==========================================
+// COMPLIANCE & AUDITS
+// ==========================================
+
+model MissionAudit {
+  id               String      @id @default(uuid())
+  auditeurId       String      @map("auditeur_id")
+  auditeur         Utilisateur @relation("MissionsAuditeur", fields: [auditeurId], references: [id], onDelete: Restrict)
+  delegueId        String      @map("delegue_id")
+  delegue          Utilisateur @relation("MissionsDelegue", fields: [delegueId], references: [id], onDelete: Restrict)
+  visiteId         String?     @map("visite_id")
+  visite           Visite?     @relation(fields: [visiteId], references: [id], onDelete: SetNull)
+  dateCible        DateTime    @map("date_cible")
+  statut           StatutAudit @default(ASSIGNE)
+  notes            String?     @db.Text
+  dateCreation     DateTime    @default(now()) @map("date_creation")
+  dateModification DateTime    @updatedAt @map("date_modification")
+
+  // Relations
+  photos PhotoAudit[]
+
+  @@index([auditeurId])
+  @@index([delegueId])
+  @@index([dateCible])
+  @@map("missions_audit")
+}
+
+model PhotoAudit {
+  id             String       @id @default(uuid())
+  missionAuditId String       @map("mission_audit_id")
+  missionAudit   MissionAudit @relation(fields: [missionAuditId], references: [id], onDelete: Cascade)
+  urlPhoto       String       @map("url_photo")
+  legende        String?      @db.Text
+  latitude       Float?
+  longitude      Float?
+  telechargeLe   DateTime     @default(now()) @map("telecharge_le")
+
+  @@index([missionAuditId])
+  @@map("photos_audit")
+}
+
+// ==========================================
+// COMMUNICATION & NOTIFICATIONS
+// ==========================================
+
+model Conversation {
+  id               String   @id @default(uuid())
+  titre            String?
+  estGroupe        Boolean  @default(false) @map("est_groupe")
+  dateCreation     DateTime @default(now()) @map("date_creation")
+  dateModification DateTime @updatedAt @map("date_modification")
+
+  // Relations
+  messages     Message[]
+  utilisateurs UtilisateurConversation[]
+
+  @@map("conversations")
+}
+
+model UtilisateurConversation {
+  utilisateurId  String       @map("utilisateur_id")
+  utilisateur    Utilisateur  @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  conversationId String       @map("conversation_id")
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  rejointLe      DateTime     @default(now()) @map("rejoint_le")
+
+  @@id([utilisateurId, conversationId])
+  @@index([conversationId])
+  @@map("utilisateur_conversations")
+}
+
+model Message {
+  id             String       @id @default(uuid())
+  expediteurId   String       @map("expediteur_id")
+  expediteur     Utilisateur  @relation(fields: [expediteurId], references: [id], onDelete: Restrict)
+  conversationId String       @map("conversation_id")
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  contenu        String       @db.Text
+  estLu          Boolean      @default(false) @map("est_lu")
+  dateCreation   DateTime     @default(now()) @map("date_creation")
+
+  @@index([conversationId])
+  @@index([expediteurId])
+  @@index([dateCreation])
+  @@map("messages")
+}
+
+model Notification {
+  id            String           @id @default(uuid())
+  utilisateurId String           @map("utilisateur_id")
+  utilisateur   Utilisateur      @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  titre         String
+  message       String           @db.Text
+  estLu         Boolean          @default(false) @map("est_lu")
+  type          TypeNotification @default(SYSTEME)
+  dateCreation  DateTime         @default(now()) @map("date_creation")
+
+  @@index([utilisateurId])
+  @@index([estLu])
+  @@map("notifications")
+}
+
+// ==========================================
+// GAMIFICATION
+// ==========================================
+
+model Badge {
+  id               String   @id @default(uuid())
+  nom              String   @unique
+  description      String   @db.Text
+  urlIcone         String   @map("url_icone")
+  dateCreation     DateTime @default(now()) @map("date_creation")
+  dateModification DateTime @updatedAt @map("date_modification")
+
+  // Relations
+  utilisateurs UtilisateurBadge[]
+
+  @@map("badges")
+}
+
+model UtilisateurBadge {
+  utilisateurId String      @map("utilisateur_id")
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  badgeId       String      @map("badge_id")
+  badge         Badge       @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  attribueLe    DateTime    @default(now()) @map("attribue_le")
+
+  @@id([utilisateurId, badgeId])
+  @@index([badgeId])
+  @@map("utilisateur_badges")
+}
+
+// ==========================================
+// ANALYTICS REPORTS
+// ==========================================
+
+model Rapport {
+  id       String      @id @default(uuid())
+  auteurId String      @map("auteur_id")
+  auteur   Utilisateur @relation(fields: [auteurId], references: [id], onDelete: Restrict)
+  titre    String
+  contenu  String      @db.LongText // Raw serialized report details
+  type     TypeRapport
+  genereLe DateTime    @default(now()) @map("genere_le")
+
+  @@index([auteurId])
+  @@index([genereLe])
+  @@map("rapports")
+}
+
+model Commande {
+  id                 String      @id @default(uuid())
+  delegueId          String      @map("delegue_id")
+  delegue            Utilisateur @relation(fields: [delegueId], references: [id], onDelete: Restrict)
+  produitId          String      @map("produit_id")
+  produit            Produit     @relation(fields: [produitId], references: [id], onDelete: Restrict)
+  etablissementSante String      @map("etablissement_sante")
+  nomDistributeur    String      @map("nom_distributeur")
+  nombreBoites       Int         @map("nombre_boites")
+  prixTotal          Decimal     @map("prix_total") @db.Decimal(10, 2)
+  statut             String      @default("EN_ATTENTE") // EN_ATTENTE, TRAITEE, ANNULEE
+  dateCreation       DateTime    @default(now()) @map("date_creation")
+  dateModification   DateTime    @updatedAt @map("date_modification")
+
+  @@index([delegueId])
+  @@index([produitId])
+  @@map("commandes")
+}

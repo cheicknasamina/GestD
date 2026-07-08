@@ -1,0 +1,11 @@
+{
+  "extends": "../../packages/config/tsconfig/node.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "target": "es2022",
+    "rootDir": "./electron",
+    "outDir": "./dist",
+    "noEmit": false
+  },
+  "include": ["electron/**/*"]
+}
